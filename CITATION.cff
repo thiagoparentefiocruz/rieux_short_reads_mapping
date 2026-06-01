@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the specific release DOI when available. The DOI below is the concept DOI for all versions."
+title: "Rieux Short Reads Mapping"
+version: "2.0.0"
+type: software
+authors:
+  - family-names: "Parente"
+    given-names: "Thiago Estevam"
+doi: 10.5281/zenodo.19281220
+repository-code: "https://github.com/thiagoparentefiocruz/rieux_short_reads_mapping"
+license: "MIT"
+abstract: >
+  A configurable SLURM-based pipeline for short paired-end NGS read QC,
+  trimming, optional host depletion, competitive mapping, coverage analysis,
+  variant calling, and consolidated reporting.
+keywords:
+  - bioinformatics
+  - NGS
+  - short reads
+  - SLURM
+  - HPC
+  - mapping
+  - variant calling
+  - bwa-mem2
+  - samtools
+  - bcftools
+
