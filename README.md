@@ -1,101 +1,240 @@
-# Rieux Short Reads Mapping 🧬🚀
+# Rieux Short Reads Mapping
 
-[![DOI](https://zenodo.org/badge/1194379824.svg)](https://doi.org/10.5281/zenodo.19281220)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19281220.svg)](https://doi.org/10.5281/zenodo.19281220)
 
-A robust, one-click bioinformatics pipeline for highly specific short-read mapping and target quantification in High-Performance Computing (HPC) environments running SLURM. 
+A configurable pipeline for mapping short paired-end NGS reads to a reference genome on SLURM-based HPC clusters.
 
-Designed specifically for low-biomass clinical samples or complex microbiomes, this tool features **Dynamic Resource Allocation**, **Strict Competitive Mapping**, and a **Center of Mass (Midpoint)** strategy for absolute quantitative precision without double-counting reads at genomic window boundaries.
+The workflow performs read QC, adapter trimming, optional host depletion, optional competitive mapping against a control reference, target-purified BAM generation, coverage analysis, variant calling, and final run-level report consolidation.
 
-## 🌟 Key Features
+Originally developed for the Fiocruz Rieux HPC, the pipeline is now configurable for other SLURM environments through a cluster-specific CONFIG block at the top of the script.
 
-* **Auto-Scaling (AI Resource Allocation):** Automatically calculates required RAM, Threads, and SLURM Partitions based on the exact size of your input FASTQ files and Reference Genomes. Includes built-in safety limits to prevent cluster bans.
-* **Array-Based Horizontal Scaling:** Processes dozens or hundreds of samples simultaneously in isolated scratch environments, merging everything automatically upon completion.
-* **Strict Competitive Mapping:** Maps reads simultaneously against a target and a sister-species (e.g., *Treponema* vs. *Leptospira*). Crucially, it employs a **Strict Biological Filter** to extract and save *only* the true target reads into the final BAM, completely discarding reads that tied or mapped to the negative control (like conserved rRNAs).
-* **Center of Mass Quantification:** Converts reads to 1bp midpoints before intersecting with genomic features, eliminating the "double-counting" artifact in sliding window profiling.
-* **Smart Aggregation:** Automatically merges contiguous 500bp windows belonging to the same genomic feature into single blocks for accurate gene-level analysis.
+---
 
-## 🛠️ Dependencies
+## Overview
 
-The pipeline assumes the following modules are available on your HPC:
-* `fastqc` (Tested on 0.12.1)
-* `fastp` (Tested on 0.23.4)
-* `bwa-mem2` (Tested on 2.3)
-* `samtools` (Tested on 1.22+)
-* `bedtools` (Tested on 2.31+)
-* `multiqc`
+`rieux_short_reads_mapping.sh` is a Bash/SLURM wrapper for short paired-end read processing and reference-based mapping.
 
-## 📦 Installation & Permanent Activation
+The pipeline is organized into three stages:
 
-To install the tool and make it permanently available as a native command in your HPC terminal session, follow these steps:
+1. **Reference indexing**
+   - builds the target index
+   - optionally creates a combined target + control competitive reference
 
-1. **Clone the repository** to your preferred directory (e.g., `~/tools`):
-   ```bash
-   cd ~
-   git clone [https://github.com/thiagoparentefiocruz/rieux_short_reads_mapping.git](https://github.com/thiagoparentefiocruz/rieux_short_reads_mapping.git)
-   ```
+2. **Per-sample array processing**
+   - FASTQ validation
+   - trimming with `fastp`
+   - post-trim QC with `FastQC`
+   - optional host depletion
+   - target/competitive mapping
+   - target-purified BAM generation
+   - coverage metrics
+   - variant calling
+   - per-sample metrics table
 
-2. Add the tool to your .bashrc so it loads automatically on every login:
-   ```bash
-   echo "source ~/rieux_short_reads_mapping/rieux_short_reads_mapping.sh" >> ~/.bashrc
-   ```
+3. **Final consolidation**
+   - MultiQC report
+   - failed sample report
+   - aggregated feature counts
+   - consolidated `sample_metrics.tsv`
+   - human-readable run summary
+   - machine-readable run configuration
 
-3. Reload your bash profile to activate it immediately in your current session:
-   ```bash
-   source ~/.bashrc
-   ```
+---
 
-You can now use rieux_short_reads_mapping from any folder in your cluster!
+## Key features
 
-🚀 Usage & Parameters
-The pipeline is invoked with a single command.
+- 3-stage SLURM workflow: indexing, array processing, and merge/consolidation
+- configurable cluster block for modules, partitions, and scratch paths
+- optional host read depletion before target analysis
+- optional competitive mapping against a control reference
+- target-purified BAM output for downstream inspection
+- per-sample coverage and mapping-quality statistics
+- per-sample variant calling with consolidated reporting
+- resume mode for skipping already completed valid samples
+- dry-run mode for generating SBATCH scripts without job submission
+- final reproducibility outputs:
+  - `run_command.sh`
+  - `run_config.json`
+  - `SUMMARY.txt`
 
-Mandatory Arguments
--i : Directory containing raw paired-end .fastq.gz files (searches recursively).
+---
 
--r : Target Reference Genome (.fasta or .fna).
+## Requirements
 
--g : Target Genome Annotation (.gff3). Essential for feature profiling.
+This pipeline assumes a SLURM cluster environment and module-based software availability.
 
-Optional Arguments
--h : Host Reference Genome (.fasta). Reads mapping to this host will be depleted before target analysis.
+### Required tools
 
--c : Control Reference Genome (.fasta). Concatenated with the target to force competitive mapping.
+- `fastp`
+- `fastqc`
+- `bwa-mem2`
+- `samtools`
+- `bcftools`
+- `bedtools`
+- `multiqc`
 
--m : Minimum Mapping Quality (MAPQ). Excludes ambiguously mapped reads. (Default: 0. Recommended with -c: 20).
+Versions can be adapted in the CONFIG block inside the script.
 
--o : Output Directory. (Default: ./resultados_pipeline).
+---
 
-Quick Start Example
-```bash
-rieux_short_reads_mapping \
-  -i ./raw_data \
-  -r ./ref/target_pathogen.fasta \
-  -g ./ref/target_pathogen.gff3 \
-  -h ./ref/human_host.fasta \
-  -c ./ref/sister_species_control.fasta \
-  -m 20 \
-  -o ./final_results
-  ```
+## Installation
 
-📊 Outputs (The final_reports/ Folder)
-To keep your workspace clean, the pipeline extracts the 4 most important, biologically relevant files and places them in a final_reports/ directory inside your output folder:
+Clone the repository:
 
-* rastreabilidade_reads.tsv: The ultimate tracking table showing survival rates from raw reads to pure target mapping, including Effective Depth (X) and Mean MAPQ.
-   
-* resumo_super_features.tsv: The high-level infection profile. Summarizes absolute read counts per broad genomic feature (e.g., CDS, rRNA, tRNA, intergenic) per sample.
+    git clone https://github.com/thiagoparentefiocruz/rieux_short_reads_mapping.git
+    cd rieux_short_reads_mapping
 
-* matriz_blocos_contiguos.tsv: The aggregated feature matrix. Contiguous 500bp windows sharing the same annotation are merged into single blocks to prevent splitting genes across rows.
+### Option 1 — Install as a command
 
-* multiqc_report.html: Interactive HTML quality report for pre- and post-trimming read metrics.
+This creates a command named `rieux_short_reads_mapping` in `~/.local/bin`:
 
-(Note: Intermediate scratch files and raw unaggregated matrices are automatically cleaned up to save disk space, but pure target .bam files are kept in the 05_mapping_target folder for manual inspection in IGV if needed).
+    chmod +x install.sh
+    ./install.sh --mode command
 
-🏗️ Architecture
-The tool dynamically creates and submits a 3-stage SLURM dependency chain:
-* Job 0 (Index): Safely generates competitive indexes on a compute node.
+After reloading your shell, you can run:
 
-* Job 1 (Array): Spawns isolated tasks for each sample. Throttled to a maximum of 15 concurrent jobs to respect typical HPC group memory limits and avoid AssocGrpMemLimit locks.
+    rieux_short_reads_mapping -i <fastq_dir> -r <target.fasta> -g <target.gff3> [options]
 
-* Job 2 (Merge): Automatically triggers upon array success, harvesting outputs, running bedtools intersections, aggregating contiguous blocks, and extracting the golden final_reports/.
+### Option 2 — Install as a sourced shell function
 
-Developed by thiagoparentefiocruz
+This adds the pipeline to your shell startup file so the function is available in future sessions:
+
+    chmod +x install.sh
+    ./install.sh --mode source
+
+After reloading your shell, you can run:
+
+    rieux_short_reads_mapping -i <fastq_dir> -r <target.fasta> -g <target.gff3> [options]
+
+### Manual alternative
+
+You can also source the script manually in the current session:
+
+    source rieux_short_reads_mapping.sh
+
+---
+
+## Usage
+
+### Direct execution (recommended)
+
+    ./rieux_short_reads_mapping.sh -i <fastq_dir> -r <target.fasta> -g <target.gff3> [options]
+
+### Sourced execution
+
+    source rieux_short_reads_mapping.sh
+    rieux_short_reads_mapping -i <fastq_dir> -r <target.fasta> -g <target.gff3> [options]
+
+Run with no arguments to display the help message.
+
+---
+
+## Required arguments
+
+- `-i` Input directory containing paired-end FASTQ files (`*.fastq.gz`)
+- `-r` Target reference genome (FASTA)
+- `-g` Target reference annotation (GFF3)
+
+---
+
+## Optional arguments
+
+- `-h` Host genome index prefix for read depletion
+- `-c` Control reference FASTA for competitive mapping
+- `-m` Minimum MAPQ for target read counting
+- `-w` Coverage window size in bp
+- `-d` Minimum depth for variant calling
+- `-e` Email address for SLURM notifications
+- `-o` Output directory
+- `-p` SLURM partition
+- `-t` CPUs per task
+- `-M` Memory per task
+- `-R` Resume mode
+- `-n` Dry-run mode
+- `--version` Print version and exit
+- `--help` Print help and exit
+
+---
+
+## Example
+
+    ./rieux_short_reads_mapping.sh \
+      -i ./fastq \
+      -r ./reference/target.fasta \
+      -g ./reference/target.gff3 \
+      -h ./reference/host_index_prefix \
+      -c ./reference/control.fasta \
+      -m 20 \
+      -o ./results
+
+---
+
+## Main outputs
+
+Under the output directory, the pipeline generates:
+
+### Final reports
+
+- `final_reports/sample_metrics.tsv` — main consolidated metrics table
+- `final_reports/multiqc_report.html` — aggregated QC report
+- `final_reports/failed_samples.tsv` — skipped samples and reasons
+- `final_reports/SUMMARY.txt` — human-readable run summary
+- `final_reports/run_command.sh` — exact command used to launch the run
+- `final_reports/run_config.json` — machine-readable run configuration
+
+### Per-sample outputs
+
+- `05_mapping_target/*.bam` — target-purified sorted BAM files
+- `05_mapping_target/*.bam.bai` — BAM indexes
+- `05_mapping_target/*.counts.tsv` — per-sample metrics before final merge
+- `06_variants/*.vcf.gz` — per-sample variant calls
+- `06_variants/*.vcf.gz.tbi` — VCF indexes
+- `06_variants/*.bcftools_stats.txt` — variant statistics
+
+---
+
+## Cluster portability
+
+The script was originally designed for the Fiocruz Rieux HPC but is portable to other SLURM clusters by editing the CONFIG block at the top of the script:
+
+- software module names
+- partition names
+- memory thresholds
+- scratch base path
+
+---
+
+## Reproducibility
+
+Each run records:
+
+- exact execution command
+- key parameters
+- input paths
+- resource settings
+- timestamp
+- run summary
+
+This makes the pipeline easier to audit, rerun, and document in downstream analyses.
+
+---
+
+## Versioning
+
+This repository follows release-based versioning.
+
+Current major release:
+- **v2.0.0** — generalized and consolidated SLURM short-read mapping workflow
+
+---
+
+## Citation
+
+- **Concept DOI (all versions / latest landing page):** [10.5281/zenodo.19281220](https://doi.org/10.5281/zenodo.19281220)
+
+---
+
+## License
+
+MIT License. See `LICENSE`.
+~
